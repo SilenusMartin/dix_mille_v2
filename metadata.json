@@ -1,0 +1,6 @@
+{
+  "name": "Le 10000 à six dés",
+  "description": "Application pour tenir les scores du jeu Le 10000 à six dés.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
