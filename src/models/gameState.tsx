@@ -5,11 +5,16 @@ export interface PlayerEntry {
   name: string;
 }
 
+export interface ScoreHistoryEntry {
+  turnNumber: number;
+  points: number;
+  totalAfter: number;
+}
+
 export interface ScoreColumn {
   id: string;
   players: PlayerEntry[];
-  lastScores: number[];
-  previousTotals: number[];
+  history: ScoreHistoryEntry[];
   pointCount: number;
   totalScore: number;
   wins: number;
@@ -26,8 +31,7 @@ function createEmptyColumn(): ScoreColumn {
   return {
     id: createId('col'),
     players: [{id: createId('player'), name: ''}],
-    lastScores: [],
-    previousTotals: [],
+    history: [],
     pointCount: 0,
     totalScore: 0,
     wins: 0,
@@ -37,6 +41,10 @@ function createEmptyColumn(): ScoreColumn {
 
 export function getMissingScore(column: ScoreColumn, targetScore: number): number {
   return targetScore - column.totalScore;
+}
+
+export function hasColumnScoredNonZero(column: ScoreColumn): boolean {
+  return column.history.some((entry) => entry.points !== 0);
 }
 
 function computeDynamicBounds(columns: ScoreColumn[]): {
@@ -49,6 +57,11 @@ function computeDynamicBounds(columns: ScoreColumn[]): {
     return {targetScore: 20000, boundary1: 6000, boundary2: 18000};
   }
   return {targetScore: 10000, boundary1: 3000, boundary2: 9000};
+}
+
+export interface AddPointsResult {
+  added: boolean;
+  gameOver: boolean;
 }
 
 interface GameContextValue {
@@ -75,7 +88,7 @@ interface GameContextValue {
   addPlayer: (columnIndex: number) => void;
   removePlayer: (columnIndex: number, playerIndex: number) => void;
   updatePlayerName: (columnIndex: number, playerIndex: number, newName: string) => void;
-  addPoints: (columnIndex: number, points: number) => void;
+  addPoints: (columnIndex: number, points: number) => AddPointsResult;
   undoLastPoint: (columnIndex: number) => void;
 }
 
@@ -97,7 +110,7 @@ export function GameStateProvider({children}: {children: React.ReactNode}) {
   );
 
   const hasGameStarted = useMemo(
-    () => columns.some((c) => c.lastScores.length > 0),
+    () => columns.some((c) => c.history.length > 0),
     [columns],
   );
 
@@ -141,8 +154,7 @@ export function GameStateProvider({children}: {children: React.ReactNode}) {
     setColumns((prev) =>
       prev.map((col) => ({
         ...col,
-        lastScores: [],
-        previousTotals: [],
+        history: [],
         pointCount: 0,
         totalScore: 0,
       })),
@@ -155,8 +167,7 @@ export function GameStateProvider({children}: {children: React.ReactNode}) {
         ...col,
         wins: 0,
         matchesPlayed: 0,
-        lastScores: [],
-        previousTotals: [],
+        history: [],
         pointCount: 0,
         totalScore: 0,
       })),
@@ -261,7 +272,24 @@ export function GameStateProvider({children}: {children: React.ReactNode}) {
   );
 
   const addPoints = useCallback(
-    (columnIndex: number, points: number) => {
+    (columnIndex: number, points: number): AddPointsResult => {
+      if (isGameOver) {
+        return {added: false, gameOver: true};
+      }
+      const targetCol = columns[columnIndex];
+      if (!targetCol) {
+        return {added: false, gameOver: false};
+      }
+      if (!hasColumnScoredNonZero(targetCol) && points !== 0 && points < 1000) {
+        return {added: false, gameOver: false};
+      }
+
+      const nextTotalScore =
+        targetCol.totalScore + points > targetScore
+          ? targetCol.totalScore - points
+          : targetCol.totalScore + points;
+      const didWin = nextTotalScore === targetScore;
+
       setColumns((prev) => {
         if (prev.some((c) => c.totalScore === targetScore)) return prev;
         if (columnIndex < 0 || columnIndex >= prev.length) return prev;
@@ -270,23 +298,29 @@ export function GameStateProvider({children}: {children: React.ReactNode}) {
 
         const updated = prev.map((col, idx) => {
           if (idx !== columnIndex) return col;
-          const nextPreviousTotals = [...col.previousTotals, col.totalScore].slice(-5);
-          const nextLastScores = [...col.lastScores, points].slice(-5);
-          const nextTotalScore =
+          const computedTotal =
             col.totalScore + points > targetScore
               ? col.totalScore - points
               : col.totalScore + points;
 
-          if (nextTotalScore === targetScore) {
+          if (computedTotal === targetScore) {
             winningColumnIndex = idx;
           }
 
+          const nextHistory: ScoreHistoryEntry[] = [
+            ...col.history,
+            {
+              turnNumber: col.history.length + 1,
+              points,
+              totalAfter: computedTotal,
+            },
+          ];
+
           return {
             ...col,
-            previousTotals: nextPreviousTotals,
-            lastScores: nextLastScores,
-            pointCount: col.pointCount + 1,
-            totalScore: nextTotalScore,
+            history: nextHistory,
+            pointCount: nextHistory.length,
+            totalScore: computedTotal,
           };
         });
 
@@ -300,30 +334,33 @@ export function GameStateProvider({children}: {children: React.ReactNode}) {
 
         return updated;
       });
+
+      return {added: true, gameOver: didWin};
     },
-    [targetScore],
+    [columns, isGameOver, targetScore],
   );
 
   const undoLastPoint = useCallback((columnIndex: number) => {
     setColumns((prev) => {
       if (columnIndex < 0 || columnIndex >= prev.length) return prev;
       const targetCol = prev[columnIndex];
-      if (targetCol.lastScores.length === 0 || targetCol.previousTotals.length === 0) {
+      if (targetCol.history.length === 0) {
         return prev;
       }
 
       return prev.map((col, idx) => {
         if (idx !== columnIndex) return col;
-        const nextLastScores = col.lastScores.slice(0, -1);
-        const restoredTotal = col.previousTotals[col.previousTotals.length - 1];
-        const nextPreviousTotals = col.previousTotals.slice(0, -1);
+        const nextHistory = col.history.slice(0, -1);
+        const restoredTotal =
+          nextHistory.length > 0
+            ? nextHistory[nextHistory.length - 1].totalAfter
+            : 0;
 
         return {
           ...col,
-          lastScores: nextLastScores,
-          previousTotals: nextPreviousTotals,
+          history: nextHistory,
           totalScore: restoredTotal,
-          pointCount: col.pointCount - 1,
+          pointCount: nextHistory.length,
         };
       });
     });

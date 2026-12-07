@@ -1,5 +1,5 @@
 import {MinusCircle, Plus, PlusCircle, Undo2} from 'lucide-react';
-import {useEffect, useRef} from 'react';
+import React, {useEffect, useRef} from 'react';
 import {getMissingScore, useGameState} from '../models/gameState';
 
 interface ScoreColumnWidgetProps {
@@ -44,6 +44,7 @@ export function ScoreColumnWidget({
 
   const missingScore = getMissingScore(col, targetScore);
   const canAddPoints = !isGameOver && canStartGame;
+  const displayedHistory = col.history.slice(-5);
 
   let totalBgClass = 'bg-white';
   let totalBorderClass = 'border-t-[3px] border-b-[3px] border-gray-400';
@@ -141,14 +142,43 @@ export function ScoreColumnWidget({
 
       <div className="h-[1px] bg-gray-300" />
 
-      {/* Derniers coups */}
-      <div className="px-3 py-2 border-b border-gray-300 flex justify-between items-start gap-2">
-        <span className="font-medium text-sm text-[#1d1b20]">
-          Derniers / {col.pointCount} coups
-        </span>
-        <span className="text-[16px] text-right whitespace-pre-line tabular-nums text-[#1d1b20]">
-          {col.lastScores.length === 0 ? '-' : col.lastScores.join('\n')}
-        </span>
+      {/* Historique (5 derniers coups sur 3 colonnes) */}
+      <div className="px-3 py-2 border-b border-gray-300">
+        <div className="flex items-center justify-between">
+          <span className="font-medium text-sm text-[#1d1b20]">
+            {col.pointCount} coups
+          </span>
+          {displayedHistory.length === 0 && (
+            <span className="text-[16px] text-[#1d1b20]">-</span>
+          )}
+        </div>
+
+        {displayedHistory.length > 0 && (
+          <div className="mt-1.5 grid grid-cols-[44px_1fr_1fr] gap-x-2 text-right tabular-nums">
+            <span className="text-[11px] font-medium text-gray-500 text-left pb-0.5 border-b border-gray-200">
+              Coup
+            </span>
+            <span className="text-[11px] font-medium text-gray-500 pb-0.5 border-b border-gray-200">
+              Points
+            </span>
+            <span className="text-[11px] font-medium text-gray-500 pb-0.5 border-b border-gray-200">
+              Total
+            </span>
+            {displayedHistory.map((entry) => (
+              <React.Fragment key={entry.turnNumber}>
+                <span className="text-[14px] text-gray-600 text-left py-0.5">
+                  {entry.turnNumber}
+                </span>
+                <span className="text-[14px] text-[#1d1b20] py-0.5">
+                  {entry.points}
+                </span>
+                <span className="text-[14px] font-medium text-[#1d1b20] py-0.5">
+                  {entry.totalAfter}
+                </span>
+              </React.Fragment>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Dynamic Total */}
@@ -185,7 +215,7 @@ export function ScoreColumnWidget({
           <span>Ajouter points</span>
         </button>
 
-        {col.lastScores.length > 0 && (
+        {col.history.length > 0 && (
           <button
             type="button"
             disabled={isGameOver}

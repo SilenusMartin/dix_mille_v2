@@ -1,23 +1,38 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {useGameState} from '../models/gameState';
+import {hasColumnScoredNonZero, useGameState} from '../models/gameState';
 
 interface AddPointsDialogProps {
   columnIndex: number;
+  onAdvanceColumn: (nextColumnIndex: number) => void;
   onClose: () => void;
 }
 
-export function AddPointsDialog({columnIndex, onClose}: AddPointsDialogProps) {
-  const {addPoints} = useGameState();
+export function AddPointsDialog({
+  columnIndex,
+  onAdvanceColumn,
+  onClose,
+}: AddPointsDialogProps) {
+  const {columns, addPoints} = useGameState();
   const [rawValue, setRawValue] = useState('');
   const [errorText, setErrorText] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const col = columns[columnIndex];
+  const playerNames = col
+    ? col.players
+        .map((p) => p.name.trim())
+        .filter(Boolean)
+        .join(' • ')
+    : '';
+
   useEffect(() => {
+    setRawValue('');
+    setErrorText(null);
     const timer = window.setTimeout(() => {
       inputRef.current?.focus();
     }, 20);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [columnIndex]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -28,6 +43,8 @@ export function AddPointsDialog({columnIndex, onClose}: AddPointsDialogProps) {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
+
+  if (!col) return null;
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -52,8 +69,19 @@ export function AddPointsDialog({columnIndex, onClose}: AddPointsDialogProps) {
       return;
     }
 
-    addPoints(columnIndex, parsed);
-    onClose();
+    if (!hasColumnScoredNonZero(col) && parsed !== 0 && parsed < 1000) {
+      setErrorText("Le premier score (autre que 0) doit être d'au moins 1 000");
+      return;
+    }
+
+    const result = addPoints(columnIndex, parsed);
+    if (!result.added) return;
+
+    if (result.gameOver) {
+      onClose();
+    } else {
+      onAdvanceColumn((columnIndex + 1) % columns.length);
+    }
   };
 
   return (
@@ -70,10 +98,14 @@ export function AddPointsDialog({columnIndex, onClose}: AddPointsDialogProps) {
       >
         <h2
           id="add-points-dialog-title"
-          className="mb-4 text-[22px] font-normal text-[#1d1b20]"
+          className="text-[22px] font-normal text-[#1d1b20]"
         >
           Ajouter des points
         </h2>
+        <p className="mt-1 mb-4 text-sm font-medium text-[#1976d2]">
+          Équipe {columnIndex + 1}
+          {playerNames ? ` — ${playerNames}` : ''}
+        </p>
 
         <form onSubmit={handleSubmit}>
           <div className="mb-6">

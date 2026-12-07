@@ -254,6 +254,7 @@ export function HomeScreen() {
       {activeDialogColumn !== null && (
         <AddPointsDialog
           columnIndex={activeDialogColumn}
+          onAdvanceColumn={(nextIndex) => setActiveDialogColumn(nextIndex)}
           onClose={() => setActiveDialogColumn(null)}
         />
       )}
